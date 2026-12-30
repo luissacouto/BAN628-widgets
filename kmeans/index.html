@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Be the algorithm: k-means by hand</title>
+<style>
+:root{color-scheme:light;--paper:#fff;--ink:#1c2733;--soft:#56636f;--rule:#d5dce2;--wash:#f1f4f6;--act:#1c2733;--good:#0b6b3a;
+--g0:#257de0;--g1:#f47230;--g2:#00a888;--g3:#6a4ce2;--g4:#7b6a55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,Seravek,"Segoe UI",Candara,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;line-height:1.2;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+.lead{margin:0 0 14px;color:var(--soft);max-width:62ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,1fr);gap:24px;align-items:start}
+svg{display:block;width:100%;height:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.axis{fill:var(--soft);font-size:15px}
+.frame{fill:none;stroke:var(--rule)}
+.link{stroke-width:1.3;opacity:.42}
+.shop{stroke:#fff;stroke-width:1.5}
+.shop.none{fill:#93a0ab}
+.shop.sw{stroke:var(--ink);stroke-width:2.6}
+.pin{cursor:grab;touch-action:none}
+.pin:active{cursor:grabbing}
+.pin .hit{fill:transparent}
+.pin .head{stroke:var(--ink);stroke-width:2.5}
+.pin text{font-size:17px;font-weight:700;text-anchor:middle;fill:var(--ink);pointer-events:none}
+.pin:focus{outline:none}
+.pin:focus-visible .ring{stroke:var(--ink);stroke-width:3;stroke-dasharray:5 4}
+.ring{fill:none;stroke:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--paper);border:1.5px solid var(--ink);border-radius:6px;padding:8px 14px;min-height:44px;cursor:pointer}
+button:hover{background:var(--wash)}
+button.next{background:var(--act);color:#fff}
+button.next:hover{background:#33424f}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,select:focus-visible{outline:3px solid #257de0;outline-offset:2px}
+label{font-weight:600}
+select{font:inherit;min-height:44px;padding:6px 10px;border:1.5px solid var(--ink);border-radius:6px;background:var(--paper);color:var(--ink)}
+.read{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:8px}
+.read div{padding:6px 0}
+.read div+div{border-left:1px solid var(--rule);padding-left:14px}
+.read b{display:block;font-size:1.5rem;line-height:1.2;font-variant-numeric:tabular-nums}
+.read span{color:var(--soft);font-size:.92rem}
+#say{min-height:3.1em;margin:10px 0 0;max-width:60ch;font-weight:600}
+.task{padding:0;margin:0;list-style:none}
+.task>li{border-top:1px solid var(--rule);padding:12px 0}
+.task>li:last-child{border-bottom:1px solid var(--rule)}
+.task h3{margin:0;font-size:1.05rem;display:flex;justify-content:space-between;gap:10px}
+.task h3 span{color:var(--good);font-weight:600;white-space:nowrap}
+.task p{margin:4px 0 0}
+.task button{margin:8px 8px 0 0}
+.fb{font-weight:600;margin-top:8px!important}
+h2{font-size:1.1rem;margin:0 0 8px}
+table{border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:3px 18px 3px 0;font-weight:400}
+th{color:var(--soft)}
+@media (max-width:760px){.cols{grid-template-columns:1fr;gap:18px}main{padding:12px}.axis{font-size:19px}.pin text{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Be the algorithm</h1>
+<p class="lead">Drag the lettered centers wherever you like. Then do what k-means does: every shop joins its closest center, and every center moves to the middle of its shops.</p>
+<div class="cols">
+<section aria-label="Map and controls">
+<svg id="map" viewBox="0 0 640 570" role="group" aria-label="Map of 60 dots. Centers can be dragged, or moved with the arrow keys."></svg>
+<div class="read"><div><b id="sw">–</b><span>switched in the last join</span></div><div><b id="tot">–</b><span>total of the squared line lengths</span></div></div>
+<p id="say" role="status" aria-live="polite"></p>
+<div class="row">
+<button id="join">Join closest center</button><button id="move">Move to the middle</button><button id="run">Run to the end</button>
+</div>
+<div class="row">
+<button id="fresh">New random start</button><button id="best">Try 20 starts, keep the best</button>
+</div>
+<div class="row">
+<label for="k">Centers</label><select id="k"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+<label for="data">Dots</label><select id="data"><option value="shops">60 coffee shops</option><option value="noise">Completely random dots</option></select>
+</div>
+</section>
+<section aria-label="Challenges">
+<h2>Four things to try</h2>
+<ol class="task" id="tasks">
+<li data-t="0"><h3>Reach the end <span></span></h3><div class="more"><p>Join, move, join, move. Guess which shops will switch before you press. Stop when nobody switches.</p><p class="fb"></p></div></li>
+<li data-t="1"><h3>Get unlucky <span></span></h3><div class="more"><p>Stay with the coffee shops and three centers. Drag the centers somewhere that ends in a bad answer: one natural group cut in half, two others glued together.</p><p class="fb"></p></div></li>
+<li data-t="2"><h3>Ask for groups that aren't there <span></span></h3><div class="more"><p>Switch the dots to completely random and run to the end. What did k-means tell you?</p><button data-a="0">"There are no groups here."</button><button data-a="1">"Here are your groups."</button><p class="fb"></p></div></li>
+<li data-t="3"><h3>Pick the number <span></span></h3><div class="more"><p>With the coffee shops, find the best total you can for 2, 3, 4, and 5 centers. Then decide: is the lowest total always the best choice?</p><table id="tb"><thead><tr><th scope="col">Centers</th><th scope="col">Your best total</th></tr></thead><tbody></tbody></table><button data-a="0">Yes, lower is better</button><button data-a="1">No</button><p class="fb"></p></div></li>
+</ol>
+</section>
+</div>
+</main>
+<script>
+"use strict";
+const SHOPS=[[-0.954,-0.137],[-1.391,-0.915],[1.738,-0.718],[-0.882,-0.662],[0.428,1.936],[-0.591,-0.254],[0.865,-0.638],[-1.1,-0.638],[-1.1,-0.545],[1.811,-0.624],[-1.1,-0.629],[-0.227,1.716],[0.574,1.725],[-0.008,1.805],[-1.173,-0.592],[-1.245,-0.371],[1.592,-0.981],[-0.081,-0.662],[-0.663,-0.418],[0.137,2.096],[-0.591,-0.606],[-0.591,0.14],[-0.954,-0.62],[-1.537,-0.376],[1.156,-0.338],[-0.518,-0.24],[1.665,-0.32],[1.374,-1.136],[-1.245,-0.643],[-0.882,-0.066],[1.447,-0.821],[-0.882,-0.446],[1.083,-0.587],[-0.518,-0.207],[-0.227,1.88],[-0.954,-0.685],[1.374,-0.624],[-0.008,1.036],[-0.591,-0.535],[-0.154,1.491],[0.574,1.697],[0.574,-1.112],[0.865,-0.676],[1.229,-0.901],[-0.954,0.243],[0.501,2.058],[0.137,1.955],[-1.609,-0.137],[-0.736,-0.718],[-0.736,-0.531],[-0.882,-0.001],[0.937,-0.831],[-0.3,0.051],[0.646,1.397],[1.738,-0.971],[-0.663,-0.23],[1.883,-0.695],[1.301,-0.742],[0.355,1.899],[0.064,1.458]];
+const W=640,H=570,PX=112,X0=-2.45,Y0=-1.98,NS="http://www.w3.org/2000/svg";   // one scale for both axes, so distance looks true
+const sx=x=>46+(x-X0)*PX, sy=y=>H-52-(y-Y0)*PX, ux=p=>X0+(p-46)/PX, uy=p=>Y0+(H-52-p)/PX;
+const LIM={x:[X0+.12,ux(W-22)],y:[Y0+.12,uy(22)]};
+const clamp=(v,[a,b])=>Math.max(a,Math.min(b,v)), $=id=>document.getElementById(id);
+const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let seed=7; const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const noise=()=>Array.from({length:60},()=>[LIM.x[0]+.15+rnd()*(LIM.x[1]-LIM.x[0]-.3),LIM.y[0]+.15+rnd()*(LIM.y[1]-LIM.y[0]-.3)]);
+const START=[[1.411,1.628],[1.223,-0.291],[-1.34,1.923]];
+let P=SHOPS,C=START.map(c=>[...c]),A=null,phase="join",switched=null,last=[],busy=false,done=false;
+const solved=[false,false,false,false],best={};
+const d2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2;
+const nearest=(P,C)=>P.map(p=>C.reduce((b,c,i)=>d2(p,c)<d2(p,C[b])?i:b,0));
+const means=(P,C,A)=>C.map((c,j)=>{const q=P.filter((_,i)=>A[i]===j);return q.length?[q.reduce((s,p)=>s+p[0],0)/q.length,q.reduce((s,p)=>s+p[1],0)/q.length]:[...c]});
+const total=(P,C,A)=>P.reduce((s,p,i)=>s+d2(p,C[A[i]]),0);
+function settle(P,C){C=C.map(c=>[...c]);let A=nearest(P,C);for(let r=0;r<100;r++){C=means(P,C,A);const B=nearest(P,C);if(B.every((b,i)=>b===A[i]))break;A=B}return{C,A,t:total(P,C,A)}}
+const spread=()=>[LIM.x[0]+.2+rnd()*(LIM.x[1]-LIM.x[0]-.4),LIM.y[0]+.2+rnd()*(LIM.y[1]-LIM.y[0]-.4)];
+const el=(n,a={},p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+const SHAPE=[r=>`M${-r},0a${r},${r} 0 1,0 ${2*r},0a${r},${r} 0 1,0 ${-2*r},0`,r=>`M${-r*.9},${-r*.9}h${1.8*r}v${1.8*r}h${-1.8*r}z`,r=>`M0,${-1.2*r}L${1.12*r},${.85*r}H${-1.12*r}z`,r=>`M0,${-1.3*r}L${1.3*r},0L0,${1.3*r}L${-1.3*r},0z`,r=>`M${-.42*r},${-1.15*r}h${.84*r}v${.73*r}h${.73*r}v${.84*r}h${-.73*r}v${.73*r}h${-.84*r}v${-.73*r}h${-.73*r}v${-.84*r}h${.73*r}z`];
+const L="ABCDE",map=$("map");let gl,gs,gp;
+function build(){
+  map.textContent="";el("rect",{x:34,y:10,width:W-46,height:H-50,rx:4,class:"frame"},map);
+  let t=el("text",{x:W-14,y:H-14,"text-anchor":"end",class:"axis"},map);t.textContent="More of the day's sales before eleven";
+  t=el("text",{x:-16,y:22,"text-anchor":"end",transform:"rotate(-90)",class:"axis"},map);t.textContent="Higher spend per visit";
+  if(P!==SHOPS){map.querySelectorAll(".axis").forEach(a=>a.textContent="")}
+  gl=el("g",{},map);gs=el("g",{},map);gp=el("g",{},map);
+  P.forEach(p=>{el("line",{class:"link"},gl);el("path",{class:"shop none",d:SHAPE[0](7),transform:`translate(${sx(p[0])} ${sy(p[1])})`},gs)});
+  C.forEach((c,j)=>{const g=el("g",{class:"pin",tabindex:0,role:"button","aria-roledescription":"movable center"},gp);
+    el("circle",{class:"hit",r:28},g);el("circle",{class:"ring",r:25},g);el("path",{class:"head",d:SHAPE[j](15),style:"fill:#fff"},g);
+    const x=el("text",{y:j===2?9:6},g);x.textContent=L[j];drag(g,j)});draw()}
+function draw(){
+  P.forEach((p,i)=>{const s=gs.children[i],l=gl.children[i];
+    if(!A){s.setAttribute("class","shop none");s.removeAttribute("style");s.setAttribute("d",SHAPE[0](7));l.style.display="none";return}
+    const j=A[i];s.setAttribute("class","shop"+(last.includes(i)?" sw":""));s.style.fill=`var(--g${j})`;s.setAttribute("d",SHAPE[j](7.5));
+    l.style.display="";l.style.stroke=`var(--g${j})`;l.setAttribute("x1",sx(p[0]));l.setAttribute("y1",sy(p[1]));l.setAttribute("x2",sx(C[j][0]));l.setAttribute("y2",sy(C[j][1]))});
+  C.forEach((c,j)=>{const g=gp.children[j];g.setAttribute("transform",`translate(${sx(c[0])} ${sy(c[1])})`);g.querySelector(".head").style.stroke=`var(--g${j})`;
+    g.setAttribute("aria-label",`Center ${L[j]}${A?", "+A.filter(a=>a===j).length+" dots":""}. Arrow keys move it.`)});
+  $("sw").textContent=switched===null?"–":switched;$("tot").textContent=A?total(P,C,A).toFixed(1):"–";
+  $("join").className=phase==="join"&&!done?"next":"";$("move").className=phase==="move"&&!done?"next":"";
+  $("join").disabled=busy||phase!=="join"||done;$("move").disabled=busy||phase!=="move"||done;$("run").disabled=busy||done;
+  for(const i of["fresh","best","k","data"])$(i).disabled=busy}
+const say=t=>$("say").textContent=t, what=()=>P===SHOPS?"shops":"dots";
+function touched(){done=false;phase="join";last=[];switched=null}
+function drag(g,j){
+  let on=false;const at=e=>{const r=map.getBoundingClientRect(),f=W/r.width;return[clamp(ux((e.clientX-r.left)*f),LIM.x),clamp(uy((e.clientY-r.top)*f),LIM.y)]};
+  g.addEventListener("pointerdown",e=>{if(busy)return;on=true;g.setPointerCapture(e.pointerId);e.preventDefault();g.focus({preventScroll:true})});
+  g.addEventListener("pointermove",e=>{if(!on)return;C[j]=at(e);touched();draw()});
+  const up=()=>{if(on){on=false;say(`Center ${L[j]} moved. Now let the ${what()} join their closest center.`)}};g.addEventListener("pointerup",up);g.addEventListener("pointercancel",up);
+  g.addEventListener("keydown",e=>{const s=e.shiftKey?.4:.1,m={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]}[e.key];if(!m||busy)return;e.preventDefault();
+    C[j]=[clamp(C[j][0]+m[0],LIM.x),clamp(C[j][1]+m[1],LIM.y)];touched();draw()})}
+function join(){
+  const B=nearest(P,C),first=!A;last=first?[]:B.map((b,i)=>b!==A[i]?i:-1).filter(i=>i>=0);switched=first?P.length:last.length;A=B;phase="move";
+  const M=means(P,C,A);done=M.every((m,j)=>d2(m,C[j])<1e-9);
+  if(done){finish()}else say(first?`All ${P.length} ${what()} picked their closest center.`:switched?`${switched} ${switched===1?what().slice(0,-1):what()} switched, outlined in black. Now the centers have to move again.`:"Nobody switched, but the centers aren't in the middle yet. Move them.");draw()}
+function move(){return new Promise(ok=>{
+  const from=C.map(c=>[...c]),to=means(P,C,A);phase="join";last=[];
+  const end=()=>{C=to;done=nearest(P,C).every((b,i)=>b===A[i]);if(done){switched=0;finish()}else say("Each center moved to the middle of its group. Who is closer to a different center now?");draw();ok()};
+  if(calm)return end();const t0=performance.now(),D=450;
+  (function f(t){const u=clamp((t-t0)/D,[0,1]),e=1-(1-u)**3;C=from.map((a,j)=>[a[0]+(to[j][0]-a[0])*e,a[1]+(to[j][1]-a[1])*e]);draw();u<1?requestAnimationFrame(f):end()})(t0)})}
+function finish(){
+  const t=total(P,C,A),k=C.length;let m=`Nobody wants to switch, so the algorithm stops. Total: ${t.toFixed(1)}.`;
+  if(P===SHOPS){if(!(k in best)||t<best[k]-1e-6){best[k]=t;table()}
+    pass(0,"That's the whole algorithm. Two moves, repeated until nothing changes.");
+    if(k===3&&t>25){pass(1,`Total: ${t.toFixed(1)}. A good start ends at 11.4. Same shops, same number of centers, and a worse answer. This is why we try many starting points.`);m+=" Look closely: is that a good answer?"}}
+  else m+=" It found groups, because it always does.";say(m)}
+const pause=n=>new Promise(r=>setTimeout(r,calm?0:n));
+async function run(){busy=true;draw();for(let i=0;i<60&&!done;i++){if(phase==="join"){join();await pause(420)}else{await move();await pause(160)}}busy=false;draw()}
+function fresh(){C=C.map(spread);A=null;touched();build();say("New start. The centers are just guesses.")}
+function best20(){let b=null,bad=0;const r=[];for(let i=0;i<20;i++){const q=settle(P,C.map(spread));r.push(q.t);if(!b||q.t<b.t)b=q}
+  bad=r.filter(t=>t>b.t*1.05).length;C=b.C;A=b.A;phase="join";last=[];switched=0;done=true;build();finish();say(`Best of 20 starts: ${b.t.toFixed(1)}. ${bad?bad+" of the 20 ended somewhere worse.":"All 20 ended in about the same place."}`);draw()}
+function table(){$("tb").tBodies[0].innerHTML=[2,3,4,5].map(k=>`<tr><td>${k}</td><td>${k in best?best[k].toFixed(1):"not yet"}</td></tr>`).join("")}
+function pass(i,t){const l=document.querySelector(`[data-t="${i}"]`);l.querySelector(".fb").textContent=t;if(!solved[i]){solved[i]=true;l.querySelector("h3 span").textContent="✓ Done"}}
+document.querySelectorAll('[data-t="2"] button').forEach(b=>b.onclick=()=>{const f=b.parentNode.querySelector(".fb");
+  if(P===SHOPS||!done)f.textContent="Try it first: choose the random dots, then run to the end.";
+  else if(b.dataset.a==="1")pass(2,"Right. There was nothing to find, and it still gave you tidy groups. So whether they're real is your question to ask, not the algorithm's.");
+  else f.textContent="Look again. Did it ever refuse? It colored every single dot."});
+document.querySelectorAll('[data-t="3"] button').forEach(b=>b.onclick=()=>{const f=b.parentNode.querySelector(".fb");
+  if([2,3,4,5].some(k=>!(k in best)))f.textContent="Fill in the table first. \"Try 20 starts\" is quick.";
+  else if(b.dataset.a==="1")pass(3,"Right. The total almost always falls when you add centers. With 60 centers it would be zero, and useless. So look for where it stops falling fast, and ask what the client can use.");
+  else f.textContent="Imagine 60 centers, one on every shop. What would the total be? Would that help the owner?"});
+$("join").onclick=join;$("move").onclick=async()=>{busy=true;await move();busy=false;draw()};$("run").onclick=run;$("fresh").onclick=fresh;$("best").onclick=best20;
+$("k").onchange=e=>{const n=+e.target.value;C=Array.from({length:n},spread);A=null;touched();build();say(`${n} centers. You chose that number, not the algorithm.`)};
+$("data").onchange=e=>{P=e.target.value==="shops"?SHOPS:noise();A=null;C=C.map(spread);touched();build();say(P===SHOPS?"Back to the coffee shops.":"These dots are completely random. There's nothing here to find.")};
+table();build();say("Three centers, dropped more or less at random. What should happen first?");
+</script>
+</body>
+</html>
